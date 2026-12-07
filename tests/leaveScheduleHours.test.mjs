@@ -36,6 +36,15 @@ test('partial, late, and early intervals never receive whole-day credit', () => 
   assert.equal(hours('07:30', '11:30').totalHours, 4);
 });
 
+test('16:20–17:20 personal leave is one hour with an 08:20 flex IN, not 0.7', () => {
+  const normal = { ...schedule, work_start_time: '08:00', work_end_time: '17:00', break_start_time: '12:00', break_end_time: '13:00' };
+  const start = new Date('2026-11-03T16:20:00+08:00');
+  const end = new Date('2026-11-03T17:20:00+08:00');
+  const calc = offset => calculateLeaveHoursDetailed(start, end, normal, false, true, [normal], 0, false, false, undefined, offset).finalHours;
+  assert.equal(calc(0), 0.7);
+  assert.equal(calc(20 * 60000 + 35384), 1);
+});
+
 test('normal and over-net schedules use their agreed whole-day hours', () => {
   const normal = { ...schedule, work_start_time: '08:00', work_end_time: '17:00', break_start_time: '12:00', break_end_time: '13:00' };
   assert.equal(hours('08:00', '17:00', normal).finalHours, 8);

@@ -177,11 +177,12 @@ const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({ employeeId, onClose
                     .from('attendance_logs')
                     .select('*')
                     .eq('employee_id', employeeId)
-                    .gte('timestamp', `${startDate}T00:00:00`)
-                    .lte('timestamp', `${startDate}T23:59:59`)
+                    .gte('timestamp', `${startDate}T00:00:00+08:00`)
+                    .lte('timestamp', `${startDate}T23:59:59.999+08:00`)
                     .order('timestamp', { ascending: true });
 
-                if (logsData && logsData.length >= 2) {
+                // 申請時可能還沒簽退；只要有上班卡即可判定彈性下班時間。
+                if (logsData && logsData.length >= 1) {
                     const checkInLog = logsData.find(l => l.check_type === 'IN');
                     if (checkInLog) {
                         const actualIn = new Date(checkInLog.timestamp);

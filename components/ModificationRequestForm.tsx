@@ -124,11 +124,12 @@ const ModificationRequestForm: React.FC<ModificationRequestFormProps> = ({
                     .from('attendance_logs')
                     .select('*')
                     .eq('employee_id', employeeId)
-                    .gte('timestamp', `${startDate}T00:00:00`)
-                    .lte('timestamp', `${startDate}T23:59:59`)
+                    .gte('timestamp', `${startDate}T00:00:00+08:00`)
+                    .lte('timestamp', `${startDate}T23:59:59.999+08:00`)
                     .order('timestamp', { ascending: true });
 
-                if (logsData && logsData.length >= 2) {
+                // 變更申請也可能發生在簽退前，不可要求已有兩筆打卡。
+                if (logsData && logsData.length >= 1) {
                     const checkInLog = logsData.find(l => l.check_type === 'IN');
                     if (checkInLog) {
                         const actualIn = new Date(checkInLog.timestamp);
