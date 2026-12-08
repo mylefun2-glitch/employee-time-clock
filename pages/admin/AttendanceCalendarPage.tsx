@@ -14,7 +14,7 @@ import { companyHolidayService } from '../../services/companyHolidayService';
 import ModificationRequestForm from '../../components/ModificationRequestForm';
 import LeaveRequestForm from '../../components/LeaveRequestForm';
 import { calculateLeaveHoursDetailed, calculateOTHours } from '../../lib/leaveUtils';
-import { getApprovedSingleDayStoredHours } from '../../lib/calendarLeaveHours';
+import { getSingleDayStoredHours } from '../../lib/calendarLeaveHours';
 import { formatDateTimeRange } from '../../lib/hrUtils';
 import { shiftService } from '../../services/shiftService';
 import { importantActivityService, ImportantActivity } from '../../services/importantActivityService';
@@ -708,7 +708,10 @@ const AttendanceCalendarPage: React.FC = () => {
                 let dayHours = 0;
                 if (overlapStart < overlapEnd) {
                     const isOvertimeApplication = leave.leave_type?.code === 'OT' || leave.leave_type?.code === 'CO' || leave.leave_type?.code === 'ALC' || (leave.leave_type?.name?.includes('加班') && !leave.leave_type?.name?.includes('補休餘額')) || leave.leave_type?.name?.includes('折現') || leave.leave_type?.name?.includes('折算');
-                    if (isOvertimeApplication) {
+                    const storedSingleDayHours = getSingleDayStoredHours(leave.status, leave.hours, s, e);
+                    if (storedSingleDayHours !== null) {
+                        dayHours = storedSingleDayHours;
+                    } else if (isOvertimeApplication) {
                         // 加班折算 (CO/ALC) 等已核准紀錄：直接使用資料庫中已計算好的 hours
                         // 避免因 calculateOTHours 的國定假日邏輯重算導致時數偏差
                         const isConversionType = leave.leave_type?.code === 'CO' || leave.leave_type?.code === 'ALC' || leave.leave_type?.name?.includes('折算') || leave.leave_type?.name?.includes('折現');
@@ -740,30 +743,20 @@ const AttendanceCalendarPage: React.FC = () => {
                             );
                         }
                     } else {
-                        const storedSingleDayHours = getApprovedSingleDayStoredHours(
-                            leave.status,
-                            leave.hours,
-                            s,
-                            e
+                        const detailed = calculateLeaveHoursDetailed(
+                            overlapStart,
+                            overlapEnd,
+                            employee || {},
+                            false, // ignoreWorkWindow
+                            true, // deductBreaks
+                            historicalSchedules,
+                            leave.manual_break_hours || 0,
+                            !!leave.is_makeup_workday,
+                            !!leave.is_makeup_holiday,
+                            dayOverrides,
+                            flexOffsetMs // 這裡傳入算好的偏移量！
                         );
-                        if (storedSingleDayHours !== null) {
-                            dayHours = storedSingleDayHours;
-                        } else {
-                            const detailed = calculateLeaveHoursDetailed(
-                                overlapStart,
-                                overlapEnd,
-                                employee || {},
-                                false, // ignoreWorkWindow
-                                true, // deductBreaks
-                                historicalSchedules,
-                                leave.manual_break_hours || 0,
-                                !!leave.is_makeup_workday,
-                                !!leave.is_makeup_holiday,
-                                dayOverrides,
-                                flexOffsetMs // 這裡傳入算好的偏移量！
-                            );
-                            dayHours = detailed.finalHours;
-                        }
+                        dayHours = detailed.finalHours;
                     }
                 }
                 return { ...leave, dayHours };

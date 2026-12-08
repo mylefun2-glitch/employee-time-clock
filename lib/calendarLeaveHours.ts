@@ -1,19 +1,19 @@
 /**
- * Use the approved persisted hours for a same-day leave. They may already
- * reflect day-specific arrangements such as lunch duty; multi-day requests
- * have no per-day persisted breakdown and keep the existing interval calculation.
+ * The request's persisted hours are authoritative for every single-day card,
+ * including pending requests. Approval controls accounting, not the displayed
+ * application amount. Multi-day requests retain the existing daily allocation.
  */
-export const getApprovedSingleDayStoredHours = (
-    status: string | null | undefined,
+export const getSingleDayStoredHours = (
+    _status: string | null | undefined,
     hours: number | null | undefined,
     start: Date,
     end: Date
 ): number | null => {
-    if (status?.toUpperCase() !== 'APPROVED' || hours == null || !Number.isFinite(hours)) {
+    if (hours == null || !Number.isFinite(hours) || hours < 0) {
         return null;
     }
 
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
         return null;
     }
 

@@ -11,7 +11,7 @@ import ModificationRequestForm from './ModificationRequestForm';
 import { requestService } from '../services/requestService';
 import { getEmployeeInfo } from '../services/employee';
 import { calculateLeaveHoursDetailed, calculateOTHours } from '../lib/leaveUtils';
-import { getApprovedSingleDayStoredHours } from '../lib/calendarLeaveHours';
+import { getSingleDayStoredHours } from '../lib/calendarLeaveHours';
 import { formatDateTimeRange } from '../lib/hrUtils';
 import { getEmployeeSchedules } from '../services/admin';
 import { companyHolidayService } from '../services/companyHolidayService';
@@ -378,7 +378,10 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                     const typeName = leave.leave_type?.name || '';
                     const isOvertimeApplication = typeName.includes('加班') || typeName.includes('折現') || typeName.includes('折算');
                     
-                    if (isOvertimeApplication) {
+                    const storedSingleDayHours = getSingleDayStoredHours(leave.status, leave.hours, s, e);
+                    if (storedSingleDayHours !== null) {
+                        dayHours = storedSingleDayHours;
+                    } else if (isOvertimeApplication) {
                         const useStoredHours = leave.status === 'APPROVED' && leave.hours != null;
                         if (useStoredHours) {
                             // 判斷是否跨天：若不跨天直接用 hours，跨天時按天分配
@@ -404,30 +407,20 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                             );
                         }
                     } else {
-                        const storedSingleDayHours = getApprovedSingleDayStoredHours(
-                            leave.status,
-                            leave.hours,
-                            s,
-                            e
+                        const detailed = calculateLeaveHoursDetailed(
+                            overlapStart,
+                            overlapEnd,
+                            targetEmployee,
+                            false,
+                            true,
+                            historicalSchedules,
+                            0,
+                            false,
+                            false,
+                            undefined, // dayOverrides
+                            flexOffsetMs // 帶入當天算出的偏移量！
                         );
-                        if (storedSingleDayHours !== null) {
-                            dayHours = storedSingleDayHours;
-                        } else {
-                            const detailed = calculateLeaveHoursDetailed(
-                                overlapStart,
-                                overlapEnd,
-                                targetEmployee,
-                                false,
-                                true,
-                                historicalSchedules,
-                                0,
-                                false,
-                                false,
-                                undefined, // dayOverrides
-                                flexOffsetMs // 帶入當天算出的偏移量！
-                            );
-                            dayHours = detailed.finalHours;
-                        }
+                        dayHours = detailed.finalHours;
                     }
                 }
                 return { ...leave, dayHours };
@@ -850,7 +843,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                                                     title={leave.reason}
                                                 >
                                                     <span className="truncate flex-1">
-                                                        {leave.leave_type?.name} {leave.dayHours ? `${parseFloat(String(leave.dayHours)).toFixed(1)}H` : leave.hours ? `${leave.hours}H` : ''}
+                                                        {leave.leave_type?.name} {leave.dayHours != null ? `${parseFloat(String(leave.dayHours)).toFixed(1)}H` : leave.hours ? `${leave.hours}H` : ''}
                                                     </span>
                                                     {leave.status !== 'APPROVED' && (
                                                         <span className="shrink-0 bg-white/20 px-1 rounded-[4px] text-[8px]">
