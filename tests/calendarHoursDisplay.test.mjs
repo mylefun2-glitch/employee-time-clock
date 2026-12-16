@@ -19,13 +19,13 @@ test('total stays 9h; split uses approved OT already inside total, never adds it
 test('no approval is not overtime or confirmed normal beyond the evidenced schedule', () => {
     const split = splitCalendarHours(input({ leaves: [] }));
     assert.deepEqual([split.normal, split.overtime, split.pending], [8, 0, 1]);
-    assert.equal(formatCalendarHours(9, split, 'split').text, '正 8h｜待確認 1h');
+    assert.equal(formatCalendarHours(9, split, 'split').text, '正 8h＊');
     for (const status of ['PENDING', 'REJECTED', 'WITHDRAWN', 'WITHDRAW_PENDING']) assert.equal(splitCalendarHours(input({ leaves: [ot(1, 17, 18, { status })] })).overtime, 0);
 });
 test('approved saved amount wins over elapsed interval; ambiguous remainder stays pending', () => {
     const split = splitCalendarHours(input({ leaves: [ot(0.5)] }));
     assert.deepEqual([split.normal, split.overtime, split.pending], [8, 0.5, 0.5]);
-    assert.equal(formatCalendarHours(9, split, 'split').text, '正 8h｜加 0.5h｜待確認 0.5h');
+    assert.equal(formatCalendarHours(9, split, 'split').text, '正 8h｜加 0.5h＊');
 });
 test('zero approved amount, missing saved amount, overlaps and conversions do not invent OT', () => {
     for (const leaves of [[ot(0)], [ot(undefined, 17, 18, { hours: null, dayHours: 1 })], [ot(), ot(1, 17, 18, { id: 'duplicate' })], [ot(1, 17, 18, { leave_type: { name: '加班折現', code: 'CO' } })], [ot(1, 17, 18, { leave_type: { name: '特休折算', code: 'ALC' } })], [ot(1, 17, 18, { leave_type: { name: '加班補休餘額' } })]]) {

@@ -68,20 +68,25 @@ try {
                 await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : (blocked.push(route.request().url()), route.abort()));
                 await page.clock.install({ time: new Date('2026-12-16T12:00:00+08:00') });
                 const url = `${origin}/?kind=${kind}`;
-                const badge = day => page.locator(`[data-calendar-date="2026-12-${day}"] [data-calendar-hours]`);
+                const badge = day => page.locator(`[data-calendar-date="2026-12-${day}"] [data-calendar-hours] span`);
                 await page.goto(url);
                 await badge('08').getByText('9h', {exact:true}).waitFor();
                 assert.equal(await page.getByRole('button',{name:'合計',exact:true}).getAttribute('aria-pressed'),'true');
                 const monthlyBefore = await page.getByText(/工時:/).first().textContent();
                 await page.getByRole('button',{name:'正／加',exact:true}).click();
                 assert.equal((await badge('08').textContent()).trim(),'正 8h｜加 1h');
-                assert.equal((await badge('09').textContent()).trim(),'正 8h｜待確認 1h');
-                assert.equal((await badge('10').textContent()).trim(),'正 8h｜加 0.5h｜待確認 0.5h');
+                assert.equal((await badge('09').textContent()).trim(),'正 8h＊');
+                assert.equal((await badge('10').textContent()).trim(),'正 8h｜加 0.5h＊');
                 assert.equal((await badge('11').textContent()).trim(),'正 8h');
                 assert.equal((await badge('12').textContent()).trim(),'正 0h｜加 4h');
                 assert.equal((await badge('14').textContent()).trim(),'正 8h');
-                assert.match(await badge('14').locator('span').getAttribute('title'), /午間值班認列 0.5h，非加班/);
+                assert.match(await badge('14').getAttribute('title'), /午間值班認列 0.5h，非加班/);
                 assert.equal(await badge('15').count(), 0);
+                const pendingDetails = page.locator('[data-calendar-date="2026-12-10"] [data-calendar-hours] details');
+                await pendingDetails.locator('summary').click();
+                assert.equal(await pendingDetails.getAttribute('open'), '');
+                assert.match(await pendingDetails.locator('div').innerText(), /待確認 0.5h/);
+                await pendingDetails.locator('summary').click();
                 assert.equal(await page.getByText(/工時:/).first().textContent(), monthlyBefore);
                 await page.reload(); await badge('08').getByText('正 8h｜加 1h',{exact:true}).waitFor();
                 assert.equal(await page.evaluate(() => localStorage.getItem('attendance-calendar-hours-mode')), 'split');
@@ -91,8 +96,9 @@ try {
                 await page.goto(url); await badge('08').getByText('正 8h｜加 1h',{exact:true}).waitFor();
                 const overflow = await page.evaluate(() => ({ width:innerWidth, document:document.documentElement.scrollWidth,
                     outside:[...document.querySelectorAll('[data-calendar-hours], [data-calendar-hours-toggle], [data-calendar-date]')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1).length,
+                    clipped:[...document.querySelectorAll('[data-calendar-hours] span')].filter(e => e.scrollWidth > e.clientWidth).length,
                     wrapped:[...document.querySelectorAll('[data-calendar-hours] span')].filter(e => e.getBoundingClientRect().height > 22).length }));
-                assert.ok(overflow.document <= overflow.width && !overflow.outside && !overflow.wrapped, JSON.stringify({engine,width,kind,overflow}));
+                assert.ok(overflow.document <= overflow.width && !overflow.outside && !overflow.wrapped && !overflow.clipped, JSON.stringify({engine,width,kind,overflow}));
                 await page.screenshot({path:resolve(output,`${engine}-${kind}-${width}.png`),fullPage:true});
                 await page.getByRole('button',{name:'合計',exact:true}).click();
                 assert.equal((await badge('08').textContent()).trim(), '9h');

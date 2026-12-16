@@ -30,9 +30,13 @@ export function CalendarHoursToggle({ mode, onChange }: { mode: CalendarHoursMod
 
 export function CalendarDayHours({ total, split, mode }: { total: number; split: CalendarHoursSplit; mode: CalendarHoursMode }) {
     const display = formatCalendarHours(total, split, mode);
+    const badge = <span title={display.title} aria-label={display.title} className="inline-block max-w-full truncate align-top text-[10px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-100 whitespace-nowrap">
+        {display.text}
+    </span>;
     return <div className="min-w-0 mb-2" data-calendar-hours>
-        <span title={display.title} aria-label={display.title} className="inline-block max-w-full truncate align-top text-[10px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-100 whitespace-nowrap">
-            {display.text}
-        </span>
+        {split.pending > 0 ? <details onClick={event => event.stopPropagation()}>
+            <summary className="list-none cursor-pointer" aria-label="工時含待確認時數，點開查看明細">{badge}</summary>
+            <div className="mt-1 text-[10px] leading-relaxed text-amber-800 break-words whitespace-normal">{display.title}</div>
+        </details> : badge}
     </div>;
 }

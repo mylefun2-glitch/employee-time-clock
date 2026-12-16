@@ -84,7 +84,7 @@ export function splitCalendarHours(input: {
 export function formatCalendarHours(total: number, split: CalendarHoursSplit, mode: CalendarHoursMode) {
     const pieces = [`正 ${split.normal}h`];
     if (split.overtime > 0) pieces.push(`加 ${split.overtime}h`);
-    if (split.pending > 0) pieces.push(`待確認 ${split.pending}h`);
+    if (split.pending > 0) pieces[pieces.length - 1] += '＊';
     const title = [`月曆合計 ${total}h`, `正常認列 ${split.normal}h`, `核准加班 ${split.overtime}h`,
         ...(split.pending > 0 ? [`待確認 ${split.pending}h（班外、缺少證據或申請與合計未能對應）`] : []),
         ...(split.dutyCredit > 0 ? [`含午間值班認列 ${round(split.dutyCredit)}h，非加班`] : []),
