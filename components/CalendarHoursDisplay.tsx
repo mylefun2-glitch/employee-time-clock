@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CalendarScheduleHoursSplit, formatCalendarScheduleHours } from '../lib/calendarScheduleHoursDisplay';
 import { CalendarHoursMode, CalendarHoursSplit, CALENDAR_HOURS_MODE_KEY, formatCalendarHours, readCalendarHoursMode, writeCalendarHoursMode } from '../lib/calendarHoursDisplay';
 
 export function useCalendarHoursMode() {
@@ -25,6 +26,19 @@ export function CalendarHoursToggle({ mode, onChange }: { mode: CalendarHoursMod
                 className={`rounded-md px-3 py-1.5 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${mode === value ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >{label}</button>)}
         </div>
+    </div>;
+}
+
+export function CalendarScheduleDayHours({ totalText, split, mode }: { totalText: string; split: CalendarScheduleHoursSplit; mode: CalendarHoursMode }) {
+    const display = formatCalendarScheduleHours(totalText, split, mode);
+    const badge = <span title={display.title} aria-label={display.title} className="inline-block max-w-full align-top text-[10px] font-black text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded-full border border-violet-100 whitespace-nowrap">
+        {display.text}
+    </span>;
+    return <div className="min-w-0 mb-2" data-calendar-schedule-hours>
+        {split.reason ? <details onClick={event => event.stopPropagation()}>
+            <summary className="list-none cursor-pointer" aria-label="班表工時分類待確認，點開查看原因">{badge}</summary>
+            <div className="mt-1 text-[10px] leading-relaxed text-amber-800 break-words whitespace-normal">{display.title}</div>
+        </details> : badge}
     </div>;
 }
 

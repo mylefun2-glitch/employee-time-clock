@@ -16,7 +16,8 @@ import LeaveRequestForm from '../../components/LeaveRequestForm';
 import { calculateLeaveHoursDetailed, calculateOTHours } from '../../lib/leaveUtils';
 import { getSingleDayStoredHours } from '../../lib/calendarLeaveHours';
 import { splitCalendarHours, CalendarHoursSplit } from '../../lib/calendarHoursDisplay';
-import { CalendarHoursToggle, CalendarDayHours, useCalendarHoursMode } from '../../components/CalendarHoursDisplay';
+import { CalendarHoursToggle, CalendarDayHours, CalendarScheduleDayHours, useCalendarHoursMode } from '../../components/CalendarHoursDisplay';
+import { splitCalendarScheduleHours } from '../../lib/calendarScheduleHoursDisplay';
 import { formatDateTimeRange } from '../../lib/hrUtils';
 import { shiftService } from '../../services/shiftService';
 import { importantActivityService, ImportantActivity } from '../../services/importantActivityService';
@@ -1668,6 +1669,9 @@ const AttendanceCalendarPage: React.FC = () => {
                                  const daySchedules = salarySchedules.filter(s => s.service_date === dateKey);
                                  const totalServiceMins = daySchedules.reduce((sum, s) => sum + s.service_mins, 0);
                                  const totalServiceHours = totalServiceMins > 0 ? (totalServiceMins / 60).toFixed(1) : '0';
+                                 const salarySchedule = historicalSchedules.filter(s => s.effective_date <= dateKey)
+                                     .sort((a, b) => b.effective_date.localeCompare(a.effective_date))[0];
+                                 const serviceHoursSplit = splitCalendarScheduleHours(daySchedules, salarySchedule?.salary_type ?? selectedEmployee?.salary_type);
 
                                  const shiftTypes = Array.from(new Set(daySchedules.map(s => s.shift_type).filter(Boolean)));
                                  const coreShiftTypes = ['正常班', '休息日班', '國定假日'];
@@ -1743,15 +1747,10 @@ const AttendanceCalendarPage: React.FC = () => {
                                                         <Trash2 className="h-4 w-4" />
                                                     </button>
                                                 )}
-
-                                                {Number(totalServiceHours) > 0 && (
-                                                    <span className="text-[10px] font-black text-violet-600 bg-violet-50 px-2 py-0.5 rounded-full border border-violet-100 whitespace-nowrap">
-                                                        合計 {totalServiceHours}H
-                                                    </span>
-                                                )}
                                             </div>
                                         </div>
 
+                                        {Number(totalServiceHours) > 0 && <CalendarScheduleDayHours totalText={totalServiceHours} split={serviceHoursSplit} mode={hoursMode} />}
                                         {dayInfo?.hours > 0 && <CalendarDayHours total={dayInfo.hours} split={dayInfo.hoursSplit} mode={hoursMode} />}
                                         <div className="flex-1 space-y-1.5">
                                             {/* 值班標記只在畫面呈現，不列印至出勤月曆 PDF */}

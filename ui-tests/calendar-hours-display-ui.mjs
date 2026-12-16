@@ -11,19 +11,30 @@ import { createHash } from 'node:crypto';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
 const output = process.env.CALENDAR_UI_OUTPUT || resolve('../calendar-hours-display-artifacts');
 await mkdir(output, { recursive: true });
-const employee = { id: 'synthetic', name: '測試員工', department: '心安居', is_active: true, work_start_time: '08:00', work_end_time: '17:00', break_start_time: '12:00', break_end_time: '13:00', rest_days: [0, 6] };
+const employee = { id: 'synthetic', name: '測試員工', department: '心安居', is_active: true, salary_type: 'HOURLY', work_start_time: '08:00', work_end_time: '17:00', break_start_time: '12:00', break_end_time: '13:00', rest_days: [0, 6] };
 const stamp = (day, clock) => `2026-12-${String(day).padStart(2, '0')}T${clock}:00+08:00`;
 const logs = [[8, '18:00'], [9, '18:00'], [10, '18:00'], [11, '17:00'], [12, '12:00'], [14, '16:00']].flatMap(([day, out]) => [['IN', '08:00'], ['OUT', out]].map(([check_type, clock]) => ({ id: `${day}-${check_type}`, employee_id: employee.id, check_type, timestamp: stamp(day, clock) })));
 logs.push({ id: 'missing', employee_id: employee.id, check_type: 'IN', timestamp: stamp(15, '08:00') });
 const leaves = [[8, 1, '17:00', '18:00'], [10, 0.5, '17:00', '18:00'], [12, 4, '08:00', '12:00']].map(([day, hours, start, end]) => ({ id: `ot-${day}`, employee_id: employee.id, status: 'APPROVED', hours, start_date: stamp(day, start), end_date: stamp(day, end), reason: '合成測試', leave_type: { name: '加班登記', color: '#7c3aed', code: 'OT' } }));
+// Real purple schedule badges must be exercised: the original fixture had no
+// salarySchedules at all and therefore could only catch regressions in green.
+const salarySchedules = [[8,480,'正常班'],[8,108,'增-轉場'],[9,402,'休息日班'],
+    [10,300,'正常班'],[10,225,'正常班'],[10,15,'增-轉場'],[11,402,'正常班'],
+    [12,180,'國定假日'],[14,480,'例假日班'],[15,540,'未知班'],[16,540,'正常班'],
+    [17,0,'正常班'],[18,300,'正常班'],[18,120,'休息日班'],[19,540,'']]
+    .map(([day,service_mins,shift_type],i)=>({id:`schedule-${i}`,employee_id:employee.id,
+        service_date:`2026-12-${String(day).padStart(2,'0')}`,service_mins,shift_type,case_name:'合成班表'}));
+const historicalSchedules = [{...employee,id:'history-base',employee_id:employee.id,effective_date:'2026-01-01'},
+    {...employee,id:'history-monthly',employee_id:employee.id,effective_date:'2026-12-16',salary_type:'MONTHLY'},
+    {...employee,id:'history-hourly',employee_id:employee.id,effective_date:'2026-12-18'}];
 const fixtureSource = `
 const employee = ${JSON.stringify(employee)};
 const tables = { employees: [employee], attendance_logs: ${JSON.stringify(logs)}, leave_requests: ${JSON.stringify(leaves)} };
 const mutation = () => { throw Error('Fixture forbids every mutation'); };
 export const supabase = { from(table) { const q = { then(resolve) { resolve({data: tables[table] || [], error:null}); } }; for(const name of ['select','eq','neq','or','gte','lte','lt','gt','order','range','single','limit']) q[name] = () => q; for(const name of ['insert','update','delete','upsert']) q[name] = mutation; return q; } };
 export const getEmployeeInfo = async () => employee;
-export const getEmployeeSchedules = async () => [];
-export const getMonthlySalarySchedules = async () => [];
+export const getEmployeeSchedules = async () => ${JSON.stringify(historicalSchedules)};
+export const getMonthlySalarySchedules = async () => ${JSON.stringify(salarySchedules)};
 export const lunchDutyService = { list: async () => [{ employee_id: employee.id, duty_date:'2026-12-14', enabled:true }], set:mutation };
 export const companyHolidayService = { getAll: async () => [] };
 export const shiftService = { getEmployeeShiftRequests:async()=>[], getEmployeeDayOverrides:async()=>[] };
@@ -69,12 +80,39 @@ try {
                 await page.clock.install({ time: new Date('2026-12-16T12:00:00+08:00') });
                 const url = `${origin}/?kind=${kind}`;
                 const badge = day => page.locator(`[data-calendar-date="2026-12-${day}"] [data-calendar-hours] span`);
+                const scheduleBadge = day => page.locator(`[data-calendar-date="2026-12-${day}"] [data-calendar-schedule-hours] span`);
                 await page.goto(url);
                 await badge('08').getByText('9h', {exact:true}).waitFor();
+                if (kind === 'admin') {
+                    await scheduleBadge('08').getByText('合計 9.8H', {exact:true}).waitFor();
+                    assert.equal((await scheduleBadge('09').innerText()).trim(), '合計 6.7H');
+                    assert.equal((await scheduleBadge('10').innerText()).trim(), '合計 9.0H');
+                    assert.equal(await scheduleBadge('17').count(), 0);
+                } else assert.equal(await page.locator('[data-calendar-schedule-hours]').count(),0,
+                    'employee calendar has no salary schedule source; do not invent one or change its totals');
                 assert.equal(await page.getByRole('button',{name:'合計',exact:true}).getAttribute('aria-pressed'),'true');
                 const monthlyBefore = await page.getByText(/工時:/).first().textContent();
+                const existingPunchMonth = 47; // Unmodified monthData fixture: 9+9+9+8+4+8.
+                const expectedMonth = existingPunchMonth + (kind === 'admin' ? salarySchedules.reduce((sum,row)=>sum+row.service_mins,0)/60 : 0);
+                assert.equal(monthlyBefore, `工時: ${expectedMonth.toFixed(1)}`);
                 await page.getByRole('button',{name:'正／加',exact:true}).click();
                 assert.equal((await badge('08').textContent()).trim(),'正 8h｜加 1h');
+                if (kind === 'admin') {
+                    for (const [day,text] of [['08','正 8h｜加 1.8h'],['09','正 0h｜加 6.7h'],
+                        ['10','正 8h｜加 1h'],['11','正 6.7h'],['12','正 0h｜加 3h'],
+                        ['14','正 0h｜加 8h'],['15','待確認 9h'],['16','待確認 9h'],
+                        ['18','正 0h｜加 7h'],['19','待確認 9h']]) {
+                        assert.equal((await scheduleBadge(day).innerText()).trim(),text);
+                        assert.match(await scheduleBadge(day).getAttribute('title'), /班表.*非核准打卡加班/);
+                    }
+                    assert.equal(await scheduleBadge('17').count(),0);
+                    const details = page.locator('[data-calendar-date="2026-12-16"] [data-calendar-schedule-hours] details');
+                    await details.locator('summary').click();
+                    assert.equal(await details.getAttribute('open'),'');
+                    assert.match(await details.locator('div').innerText(),/非時薪制/);
+                    assert.equal(await page.getByText('選擇操作',{exact:true}).count(),0,'pending details must not open day actions');
+                    await details.locator('summary').click();
+                }
                 assert.equal((await badge('09').textContent()).trim(),'正 8h＊');
                 assert.equal((await badge('10').textContent()).trim(),'正 8h｜加 0.5h＊');
                 assert.equal((await badge('11').textContent()).trim(),'正 8h');
@@ -89,19 +127,29 @@ try {
                 await pendingDetails.locator('summary').click();
                 assert.equal(await page.getByText(/工時:/).first().textContent(), monthlyBefore);
                 await page.reload(); await badge('08').getByText('正 8h｜加 1h',{exact:true}).waitFor();
+                if (kind === 'admin') await scheduleBadge('08').getByText('正 8h｜加 1.8h',{exact:true}).waitFor();
                 assert.equal(await page.evaluate(() => localStorage.getItem('attendance-calendar-hours-mode')), 'split');
                 // Preference also follows route changes between the independent calendars.
                 const other = kind === 'admin' ? 'employee' : 'admin';
                 await page.goto(`${origin}/?kind=${other}`); await badge('08').getByText('正 8h｜加 1h',{exact:true}).waitFor();
+                if (other === 'admin') await scheduleBadge('08').getByText('正 8h｜加 1.8h',{exact:true}).waitFor();
                 await page.goto(url); await badge('08').getByText('正 8h｜加 1h',{exact:true}).waitFor();
+                if (kind === 'admin') await scheduleBadge('08').getByText('正 8h｜加 1.8h',{exact:true}).waitFor();
+                if (kind === 'readonly') {
+                    await page.locator('[data-calendar-date="2026-12-08"]').click();
+                    assert.equal(await page.getByText('選擇操作',{exact:true}).count(),0);
+                    assert.equal(await page.getByRole('button',{name:'新增打卡紀錄',exact:true}).count(),0);
+                }
                 const overflow = await page.evaluate(() => ({ width:innerWidth, document:document.documentElement.scrollWidth,
-                    outside:[...document.querySelectorAll('[data-calendar-hours], [data-calendar-hours-toggle], [data-calendar-date]')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1).length,
-                    clipped:[...document.querySelectorAll('[data-calendar-hours] span')].filter(e => e.scrollWidth > e.clientWidth).length,
-                    wrapped:[...document.querySelectorAll('[data-calendar-hours] span')].filter(e => e.getBoundingClientRect().height > 22).length }));
+                    outside:[...document.querySelectorAll('[data-calendar-hours], [data-calendar-schedule-hours], [data-calendar-hours-toggle], [data-calendar-date]')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1).length,
+                    clipped:[...document.querySelectorAll('[data-calendar-hours] span, [data-calendar-schedule-hours] span')].filter(e => e.scrollWidth > e.clientWidth).length,
+                    wrapped:[...document.querySelectorAll('[data-calendar-hours] span, [data-calendar-schedule-hours] span')].filter(e => e.getBoundingClientRect().height > 22).length }));
                 assert.ok(overflow.document <= overflow.width && !overflow.outside && !overflow.wrapped && !overflow.clipped, JSON.stringify({engine,width,kind,overflow}));
                 await page.screenshot({path:resolve(output,`${engine}-${kind}-${width}.png`),fullPage:true});
                 await page.getByRole('button',{name:'合計',exact:true}).click();
                 assert.equal((await badge('08').textContent()).trim(), '9h');
+                if (kind === 'admin') assert.equal((await scheduleBadge('08').innerText()).trim(),'合計 9.8H');
+                assert.equal(await page.getByText(/工時:/).first().textContent(),monthlyBefore);
                 assert.equal(await page.evaluate(() => localStorage.getItem('attendance-calendar-hours-mode')), 'total');
                 assert.deepEqual(errors,[]); assert.deepEqual(blocked,[]);
                 results.push({engine,width,kind,result:'PASS',monthly:monthlyBefore,overflow});
@@ -118,12 +166,13 @@ try {
                 await page.locator('[data-calendar-date="2026-12-08"] [data-calendar-hours]').getByText('9h',{exact:true}).waitFor();
                 await page.getByRole('button',{name:'正／加',exact:true}).click();
                 await page.locator('[data-calendar-date="2026-12-08"] [data-calendar-hours]').getByText('正 8h｜加 1h',{exact:true}).waitFor();
+                if (kind === 'admin') await page.locator('[data-calendar-date="2026-12-08"] [data-calendar-schedule-hours]').getByText('正 8h｜加 1.8h',{exact:true}).waitFor();
                 results.push({engine,kind,storageDenied:'PASS'}); await context.close();
             }
         } finally { await browser.close(); }
     }
     const hashes = {};
-    for (const file of ['lib/calendarHoursDisplay.ts','components/CalendarHoursDisplay.tsx','components/AttendanceCalendar.tsx','pages/admin/AttendanceCalendarPage.tsx']) hashes[file] = createHash('sha256').update(await readFile(file)).digest('hex');
+    for (const file of ['lib/calendarHoursDisplay.ts','lib/calendarScheduleHoursDisplay.ts','components/CalendarHoursDisplay.tsx','components/AttendanceCalendar.tsx','pages/admin/AttendanceCalendarPage.tsx']) hashes[file] = createHash('sha256').update(await readFile(file)).digest('hex');
     const report = {syntheticFixture:true,results,hashes,screenshots:output};
     await writeFile(resolve(output,'results.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
