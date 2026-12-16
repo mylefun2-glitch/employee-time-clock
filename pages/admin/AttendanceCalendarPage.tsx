@@ -1625,7 +1625,7 @@ const AttendanceCalendarPage: React.FC = () => {
             {/* Calendar Grid */}
             <CalendarHoursToggle mode={hoursMode} onChange={setHoursMode} />
             <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-lg overflow-hidden print:shadow-none print:border-slate-200 print-shrink mt-4 print:mt-2">
-                <div className="hidden sm:grid print:grid grid-cols-7 border-b border-slate-100 bg-slate-50/50 print:bg-white">
+                <div className="hidden xl:grid print:grid grid-cols-7 border-b border-slate-100 bg-slate-50/50 print:bg-white">
                     {weekDays.map(day => (
                         <div key={day} className="py-4 text-center text-xs font-black text-slate-400 uppercase tracking-widest border-r last:border-r-0 border-slate-100">
                             {day}
@@ -1634,12 +1634,12 @@ const AttendanceCalendarPage: React.FC = () => {
                 </div>
                 <div className="divide-y divide-slate-100">
                     {weeks.map((week, weekIndex) => (
-                        <div key={`week-${weekIndex}`} className="grid grid-cols-1 sm:grid-cols-7 print:grid-cols-7">
+                        <div key={`week-${weekIndex}`} className="grid grid-cols-1 xl:grid-cols-7 print:grid-cols-7">
                             {week.map(day => {
                                 const isCurrentMonth = day.getMonth() === currentDate.getMonth();
                                 if (!isCurrentMonth) {
                                     return (
-                                        <div key={day.toISOString()} className="hidden sm:block print:block min-h-[80px] bg-slate-50/20 border-r last:border-r-0 border-slate-100" />
+                                        <div key={day.toISOString()} className="hidden xl:block print:block min-h-[80px] bg-slate-50/20 border-r last:border-r-0 border-slate-100" />
                                     );
                                 }
 
@@ -1688,7 +1688,7 @@ const AttendanceCalendarPage: React.FC = () => {
                                         key={dateKey}
                                         data-calendar-date={dateKey}
                                         onClick={(e) => handleDateClick(day, e)}
-                                     className={`min-w-0 min-h-[80px] print:min-h-[60px] p-3 print:p-1.5 border-b sm:border-b-0 print:border-b-0 border-r last:border-r-0 border-slate-100 flex flex-col group hover:bg-slate-50/50 transition-colors cursor-pointer relative
+                                     className={`min-w-0 min-h-[80px] print:min-h-[60px] p-3 print:p-1.5 border-b xl:border-b-0 print:border-b-0 border-r last:border-r-0 border-slate-100 flex flex-col group hover:bg-slate-50/50 transition-colors cursor-pointer relative
                                             ${isRestDay ? (holidayName || (override && !override.work_start_time) ? 'bg-rose-50/30' : isSaturday ? 'bg-amber-50/30' : 'bg-slate-100/40') : ''} 
                                             ${override?.work_start_time ? 'bg-blue-50/30' : ''}`}
                                     >
@@ -1702,7 +1702,7 @@ const AttendanceCalendarPage: React.FC = () => {
                                                     }`}>
                                                      {format(day, 'd')}
                                                  </span>
-                                                 <span className="sm:hidden print:hidden text-xs font-bold text-slate-500">{format(day, 'EEE', { locale: zhTW })}</span>
+                                                 <span className="xl:hidden print:hidden text-xs font-bold text-slate-500">{format(day, 'EEE', { locale: zhTW })}</span>
                                                  {(holidayName || overrideLabel) && (
                                                      <div className="flex flex-col">
                                                          {holidayName && (
