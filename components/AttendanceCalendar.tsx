@@ -12,6 +12,8 @@ import { requestService } from '../services/requestService';
 import { getEmployeeInfo } from '../services/employee';
 import { calculateLeaveHoursDetailed, calculateOTHours } from '../lib/leaveUtils';
 import { getSingleDayStoredHours } from '../lib/calendarLeaveHours';
+import { splitCalendarHours, CalendarHoursSplit } from '../lib/calendarHoursDisplay';
+import { CalendarHoursToggle, CalendarDayHours, useCalendarHoursMode } from './CalendarHoursDisplay';
 import { formatDateTimeRange } from '../lib/hrUtils';
 import { getEmployeeSchedules } from '../services/admin';
 import { companyHolidayService } from '../services/companyHolidayService';
@@ -59,6 +61,7 @@ interface AttendanceCalendarProps {
 }
 
 const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeId, readOnly = false, onAddActivity }) => {
+    const [hoursMode, setHoursMode] = useCalendarHoursMode();
     const [targetEmployee, setTargetEmployee] = useState<Employee | null>(null);
     const [currentDate, setCurrentDate] = useState<Date>(new Date());
     const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -229,6 +232,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
             duty: boolean,
             hours: number, 
             actualHours: number,
+            hoursSplit: CalendarHoursSplit,
             holidayName?: string 
         } } = {};
 
@@ -454,6 +458,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
             });
 
             // 5. 如果有打卡記錄，將打卡區間加入 workIntervals
+            const requestWorkIntervals = [...workIntervals];
             if (effectiveIn && effectiveOut) {
                 workIntervals.push({ start: effectiveIn, end: effectiveOut });
                 (day as any)._effectiveIn = effectiveIn;
@@ -541,6 +546,14 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                 punchOut: punchOut ? new Date(punchOut.timestamp) : null,
                 expectedOut: new Date(schedOut.getTime() + flexOffsetMs), actualHours,
                 hasApprovedNonWorkLeave: nonWorkIntervals.length > 0 }).toFixed(2));
+            const normalWorkDay = dayOverride ? !!dayOverride.work_start_time :
+                !holidayName && !(targetEmployee?.rest_days || [0, 6]).includes(getDay(day));
+            const hoursSplit = splitCalendarHours({ totalHours: dayHours, actualHours,
+                normalWindow: targetEmployee?.work_start_time && targetEmployee?.work_end_time && normalWorkDay ? {
+                    start: new Date(schedIn.getTime() + flexOffsetMs), end: new Date(schedOut.getTime() + flexOffsetMs)
+                } : null,
+                requestWorkIntervals, effectivePunch: effectiveIn && effectiveOut ? { start: effectiveIn, end: effectiveOut } : null,
+                punches: dayLogs, subtractiveIntervals: mergedSubtractive, leaves: dayLeaves, dutyCredit: dutySchedule });
             data[dateKey] = { 
                 logs: dayLogs, 
                 leaves: dayLeaves, 
@@ -550,6 +563,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                 override: dayOverride,
                 duty,
                 actualHours,
+                hoursSplit,
                 hours: parseFloat(dayHours.toFixed(2)), 
                 holidayName 
             };
@@ -616,7 +630,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
     return (
         <div className="space-y-6 print:space-y-4 print:p-0">
             <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm print:shadow-none print:border-none print:p-0">
-                <div className="flex flex-row items-center justify-between w-full gap-4">
+                <div className="flex flex-wrap items-center justify-between w-full gap-4">
                     <div className="flex items-center gap-4">
                         <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center print:hidden">
                             <CalendarIcon className="text-blue-600 h-5 w-5" />
@@ -631,7 +645,7 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2 print:hidden">
+                    <div className="flex flex-wrap items-center gap-2 print:hidden">
                         <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-xl border border-slate-100">
                             <button onClick={() => setCurrentDate(subMonths(currentDate, 1))} className="p-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all text-slate-600">
                                 <ChevronLeft className="h-4 w-4" />
@@ -670,8 +684,9 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                 </div>
             </div>
 
+            <CalendarHoursToggle mode={hoursMode} onChange={setHoursMode} />
             <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-lg overflow-hidden">
-                <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50/50">
+                <div className="hidden sm:grid print:grid grid-cols-7 border-b border-slate-100 bg-slate-50/50">
                     {weekDays.map(day => (
                         <div key={day} className="py-4 text-center text-xs font-black text-slate-400 uppercase tracking-widest border-r last:border-r-0 border-slate-100">
                             {day}
@@ -680,12 +695,12 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                 </div>
                 <div className="divide-y divide-slate-100">
                     {weeks.map((week, weekIndex) => (
-                        <div key={`week-${weekIndex}`} className="grid grid-cols-7">
+                        <div key={`week-${weekIndex}`} className="grid grid-cols-1 sm:grid-cols-7 print:grid-cols-7">
                             {week.map(day => {
                                 const isCurrentMonth = day.getMonth() === currentDate.getMonth();
                                 if (!isCurrentMonth) {
                                     return (
-                                        <div key={day.toISOString()} className="min-h-[80px] bg-slate-50/20 border-r last:border-r-0 border-slate-100" />
+                                        <div key={day.toISOString()} className="hidden sm:block print:block min-h-[80px] bg-slate-50/20 border-r last:border-r-0 border-slate-100" />
                                     );
                                 }
 
@@ -721,8 +736,9 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                                 return (
                                     <div
                                         key={dateKey}
+                                        data-calendar-date={dateKey}
                                         onClick={() => handleDateClick(day)}
-                                        className={`min-h-[120px] p-3 border-r last:border-r-0 border-slate-100 flex flex-col transition-colors relative group 
+                                        className={`min-w-0 min-h-[120px] p-3 border-b sm:border-b-0 border-r last:border-r-0 border-slate-100 flex flex-col transition-colors relative group
                                             ${!readOnly ? 'cursor-pointer hover:bg-slate-50' : ''}
                                             ${isRestDay ? (holidayName || (override && !override.work_start_time) ? 'bg-rose-50/40' : isSaturday ? 'bg-amber-50/40' : 'bg-slate-50/60') : ''}
                                             ${override?.work_start_time ? 'bg-blue-50/30' : ''}`}
@@ -762,14 +778,11 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ targetEmployeeI
                                                         <Plus className="h-4 w-4" />
                                                     </button>
                                                 )}
-                                                {dayInfo?.hours > 0 && (
-                                                    <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
-                                                        {dayInfo.hours}H
-                                                    </span>
-                                                )}
+
                                             </div>
                                         </div>
 
+                                        {dayInfo?.hours > 0 && <CalendarDayHours total={dayInfo.hours} split={dayInfo.hoursSplit} mode={hoursMode} />}
                                         <div className="flex-1 space-y-1.5 overflow-hidden">
                                             {/* 值班標記只在畫面呈現，不列印至出勤月曆 PDF */}
                                             {dayInfo?.duty && <div className="print:hidden px-2 py-1 rounded-md text-[10px] font-black bg-cyan-50 text-cyan-800 border border-cyan-200" title={`午間值班｜實際 ${dayInfo.actualHours}H／月曆暫計 ${dayInfo.hours}H；休息 12:00–12:30、16:00–16:30`}>

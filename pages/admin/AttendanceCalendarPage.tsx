@@ -15,6 +15,8 @@ import ModificationRequestForm from '../../components/ModificationRequestForm';
 import LeaveRequestForm from '../../components/LeaveRequestForm';
 import { calculateLeaveHoursDetailed, calculateOTHours } from '../../lib/leaveUtils';
 import { getSingleDayStoredHours } from '../../lib/calendarLeaveHours';
+import { splitCalendarHours, CalendarHoursSplit } from '../../lib/calendarHoursDisplay';
+import { CalendarHoursToggle, CalendarDayHours, useCalendarHoursMode } from '../../components/CalendarHoursDisplay';
 import { formatDateTimeRange } from '../../lib/hrUtils';
 import { shiftService } from '../../services/shiftService';
 import { importantActivityService, ImportantActivity } from '../../services/importantActivityService';
@@ -61,6 +63,7 @@ interface MakeupRequest {
 }
 
 const AttendanceCalendarPage: React.FC = () => {
+    const [hoursMode, setHoursMode] = useCalendarHoursMode();
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
 
@@ -524,7 +527,7 @@ const AttendanceCalendarPage: React.FC = () => {
     }, [weeks, currentDate]);
 
     const monthData = useMemo(() => {
-        const data: { [key: string]: { logs: AttendanceLog[], leaves: LeaveRequest[], makeups: MakeupRequest[], shifts: ShiftRequest[], activities: ImportantActivity[], override?: EmployeeDayOverride, duty: boolean, hours: number, actualHours: number, grossHours: number, breakHours: number, holidayName?: string } } = {};
+        const data: { [key: string]: { logs: AttendanceLog[], leaves: LeaveRequest[], makeups: MakeupRequest[], shifts: ShiftRequest[], activities: ImportantActivity[], override?: EmployeeDayOverride, duty: boolean, hours: number, hoursSplit: CalendarHoursSplit, actualHours: number, grossHours: number, breakHours: number, holidayName?: string } } = {};
 
         days.forEach(day => {
             const dateKey = format(day, 'yyyy-MM-dd');
@@ -789,6 +792,7 @@ const AttendanceCalendarPage: React.FC = () => {
             });
 
             // 5. 如果有打卡記錄，將打卡區間加入 workIntervals
+            const requestWorkIntervals = [...workIntervals];
             if (effectiveIn && effectiveOut) {
                 workIntervals.push({ start: effectiveIn, end: effectiveOut });
                 (day as any)._effectiveIn = effectiveIn;
@@ -899,12 +903,25 @@ const AttendanceCalendarPage: React.FC = () => {
                 expectedOut: new Date(schedOut.getTime() + flexOffsetMs), actualHours,
                 hasApprovedNonWorkLeave: nonWorkIntervals.length > 0 }).toFixed(2));
 
+            const normalWorkDay = dayOverride ? !!dayOverride.work_start_time :
+                !holidayName && !(schedule.rest_days || [0, 6]).includes(getDay(day));
+            const displayScheduleSource = dayOverride?.work_start_time ? dayOverride :
+                historicalSchedules.filter(s => s.effective_date <= dateKey)
+                    .sort((a, b) => b.effective_date.localeCompare(a.effective_date))[0] || employee;
+            const hoursSplit = splitCalendarHours({ totalHours: hours, actualHours,
+                normalWindow: displayScheduleSource?.work_start_time && displayScheduleSource?.work_end_time && normalWorkDay ? {
+                    start: new Date(schedIn.getTime() + flexOffsetMs), end: new Date(schedOut.getTime() + flexOffsetMs)
+                } : null,
+                requestWorkIntervals, effectivePunch: effectiveIn && effectiveOut ? { start: effectiveIn, end: effectiveOut } : null,
+                punches: dayLogs, subtractiveIntervals: mergedSubtractive, leaves: dayLeaves, dutyCredit: dutySchedule });
+
             data[dateKey] = { 
                 logs: dayLogs, 
                 leaves: dayLeaves, 
                 makeups: dayMakeups,
                 hours: parseFloat(hours.toFixed(2)), 
                 actualHours,
+                hoursSplit,
                 duty,
                 grossHours: parseFloat((grossTotalMs / (1000 * 60 * 60)).toFixed(2)),
                 breakHours: parseFloat((breakTotalMs / (1000 * 60 * 60)).toFixed(2)),
@@ -1420,7 +1437,7 @@ const AttendanceCalendarPage: React.FC = () => {
             )}
             {/* Header & Filters */}
             <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm print:shadow-none print:border-none print:p-0 print-no-shadow print-shrink">
-                <div className="flex flex-row items-center justify-between w-full gap-4">
+                <div className="flex flex-wrap items-center justify-between w-full gap-4">
                     <div className="flex items-center gap-4">
                         <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center print:hidden">
                             <CalendarIcon className="text-blue-600 h-5 w-5" />
@@ -1447,8 +1464,8 @@ const AttendanceCalendarPage: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1 print:flex-row print:items-center print:gap-4">
-                        <div className="flex items-center gap-2 print:hidden">
+                    <div className="min-w-0 flex flex-col items-end gap-1 print:flex-row print:items-center print:gap-4">
+                        <div className="flex flex-wrap items-center gap-2 print:hidden">
                         <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-xl border border-slate-100">
                             <button onClick={prevMonth} className="p-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all text-slate-600">
                                 <ChevronLeft className="h-4 w-4" />
@@ -1605,6 +1622,7 @@ const AttendanceCalendarPage: React.FC = () => {
 
 
             {/* Calendar Grid */}
+            <CalendarHoursToggle mode={hoursMode} onChange={setHoursMode} />
             <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-lg overflow-hidden print:shadow-none print:border-slate-200 print-shrink mt-4 print:mt-2">
                 <div className="hidden sm:grid print:grid grid-cols-7 border-b border-slate-100 bg-slate-50/50 print:bg-white">
                     {weekDays.map(day => (
@@ -1725,11 +1743,7 @@ const AttendanceCalendarPage: React.FC = () => {
                                                         <Trash2 className="h-4 w-4" />
                                                     </button>
                                                 )}
-                                                {dayInfo?.hours > 0 && (
-                                                    <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 whitespace-nowrap">
-                                                        {dayInfo.hours}H
-                                                    </span>
-                                                )}
+
                                                 {Number(totalServiceHours) > 0 && (
                                                     <span className="text-[10px] font-black text-violet-600 bg-violet-50 px-2 py-0.5 rounded-full border border-violet-100 whitespace-nowrap">
                                                         合計 {totalServiceHours}H
@@ -1738,6 +1752,7 @@ const AttendanceCalendarPage: React.FC = () => {
                                             </div>
                                         </div>
 
+                                        {dayInfo?.hours > 0 && <CalendarDayHours total={dayInfo.hours} split={dayInfo.hoursSplit} mode={hoursMode} />}
                                         <div className="flex-1 space-y-1.5">
                                             {/* 值班標記只在畫面呈現，不列印至出勤月曆 PDF */}
                                             {dayInfo?.duty && <div className="group/duty print:hidden px-2 py-1 rounded-md text-[10px] font-black bg-cyan-50 text-cyan-800 border border-cyan-200 flex items-center justify-between gap-1" title={`午間值班｜實際 ${dayInfo.actualHours}H／月曆暫計 ${dayInfo.hours}H；休息 12:00–12:30、16:00–16:30`}>
