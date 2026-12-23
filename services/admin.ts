@@ -127,9 +127,39 @@ export const getEmployeeSchedules = async (employeeId: string): Promise<Employee
 
 export const addEmployeeSchedule = async (data: Partial<EmployeeSchedule>) => {
     try {
+        const payload = { ...data };
+        const salaryFields = ['base_salary', 'hourly_rate', 'allowance_manager', 'allowance_license', 'other_allowance'] as const;
+        const omitted = salaryFields.filter(field => payload[field] == null);
+        if (omitted.length) {
+            if (!data.employee_id || !data.effective_date) throw new Error('班表須指定員工與生效日期');
+            // Schedule-only changes must not let INSERT defaults erase existing pay.
+            // Backdated changes inherit applicable history, never a future row.
+            const { data: applicable, error: historyError } = await supabase
+                .from('employee_schedules').select('*')
+                .eq('employee_id', data.employee_id).lte('effective_date', data.effective_date)
+                .order('effective_date', { ascending: false }).limit(1).maybeSingle();
+            if (historyError) throw historyError;
+
+            let master: Record<string, unknown> | null = null;
+            if (omitted.some(field => applicable?.[field] == null)) {
+                const { data: current, error: masterError } = await supabase
+                    .from('employees').select('base_salary,hourly_rate,allowance_manager,allowance_license,other_allowance')
+                    .eq('id', data.employee_id).single();
+                if (masterError) throw masterError;
+                if (!current) throw new Error('無法確認員工現有薪資，班表未儲存');
+                master = current;
+            }
+            for (const field of omitted) {
+                const value = applicable?.[field] ?? master?.[field];
+                if (value == null || value === '' || !Number.isFinite(Number(value)) || Number(value) < 0) {
+                    throw new Error('無法確認現有薪資，請至「班表紀錄」明確填寫薪資後儲存');
+                }
+                payload[field] = Number(value); // Explicit zeros above are not omitted.
+            }
+        }
         const { error } = await supabase
             .from('employee_schedules')
-            .upsert([data]);
+            .upsert([payload]);
 
         if (error) throw error;
 

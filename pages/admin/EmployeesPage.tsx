@@ -7,6 +7,7 @@ import { createEmployee, updateEmployee, deleteEmployee, addEmployeeSchedule, im
 import EmployeeModal from '../../components/admin/EmployeeModal';
 import { calculateSeniority, getSeniorityRange } from '../../lib/hrUtils';
 import TableHeaderFilter from '../../components/ui/TableHeaderFilter';
+import { hasEmployeeScheduleChanges } from '../../lib/employeeScheduleForm';
 
 interface ImportResult {
     success: number;
@@ -158,11 +159,16 @@ const EmployeesPage: React.FC = () => {
             ...basicInfo
         } = data;
 
+        const scheduleChanged = editingEmployee && hasEmployeeScheduleChanges(editingEmployee, data);
+        if (scheduleChanged && !schedule_effective_date) {
+            throw new Error('班表變更請明確指定生效日期，或至「班表紀錄」新增。');
+        }
+
         if (editingEmployee) {
             result = await updateEmployee(editingEmployee.id, basicInfo);
-            if (result.success && schedule_effective_date) {
+            if (result.success && scheduleChanged && schedule_effective_date) {
                 // 記錄班表異動
-                await addEmployeeSchedule({
+                const scheduleResult = await addEmployeeSchedule({
                     employee_id: editingEmployee.id,
                     effective_date: schedule_effective_date,
                     work_start_time,
@@ -177,12 +183,15 @@ const EmployeesPage: React.FC = () => {
                     salary_type,
                     standard_daily_hours
                 } as any);
+                if (!scheduleResult.success) {
+                    throw new Error(`基本資料已儲存，但班表儲存失敗：${scheduleResult.error}`);
+                }
             }
         } else {
             result = await createEmployee(basicInfo);
             if (result.success && result.data) {
                 // 新增員工時，同步建立第一筆歷史班表紀錄
-                await addEmployeeSchedule({
+                const scheduleResult = await addEmployeeSchedule({
                     employee_id: result.data.id,
                     effective_date: schedule_effective_date || result.data.join_date || new Date().toISOString().split('T')[0],
                     work_start_time,
@@ -197,6 +206,9 @@ const EmployeesPage: React.FC = () => {
                     salary_type,
                     standard_daily_hours
                 } as any);
+                if (!scheduleResult.success) {
+                    throw new Error(`員工已建立，但初始班表儲存失敗：${scheduleResult.error}`);
+                }
             }
         }
 

@@ -56,7 +56,7 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSubmit
     const [break3EndTime, setBreak3EndTime] = useState('');
     const [restDays, setRestDays] = useState<number[]>([0, 6]); // 預設週休二日
     const [salaryType, setSalaryType] = useState<'MONTHLY' | 'HOURLY'>('MONTHLY');
-    const [scheduleEffectiveDate, setScheduleEffectiveDate] = useState(new Date().toISOString().split('T')[0]);
+    const [scheduleEffectiveDate, setScheduleEffectiveDate] = useState('');
     const [standardDailyHours, setStandardDailyHours] = useState(8.0);
 
     const [loading, setLoading] = useState(false);
@@ -95,7 +95,8 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSubmit
             setBreak3EndTime(employee.break3_end_time || '');
             setRestDays(employee.rest_days || [0, 6]);
             setSalaryType(employee.salary_type || 'MONTHLY');
-            setStandardDailyHours(employee.standard_daily_hours || 8.0);
+            setStandardDailyHours(employee.standard_daily_hours ?? 8.0);
+            setScheduleEffectiveDate('');
         } else if (!employee && isOpen) {
             setName('');
             setUsername('');
@@ -117,6 +118,17 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSubmit
             setJoinDate(new Date().toISOString().split('T')[0]);
             setBankName('');
             setBankAccount('');
+            setWorkStartTime('08:00');
+            setWorkEndTime('17:00');
+            setBreakStartTime('12:00');
+            setBreakEndTime('13:00');
+            setBreak2StartTime('');
+            setBreak2EndTime('');
+            setBreak3StartTime('');
+            setBreak3EndTime('');
+            setRestDays([0, 6]);
+            setSalaryType('MONTHLY');
+            setScheduleEffectiveDate(new Date().toISOString().split('T')[0]);
             setStandardDailyHours(8.0);
             setActiveTab('basic');
         }
@@ -159,18 +171,22 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSubmit
                 join_date: joinDate || null,
                 bank_name: bankName || null,
                 bank_account: bankAccount || null,
-                work_start_time: workStartTime,
-                work_end_time: workEndTime,
-                break_start_time: breakStartTime,
-                break_end_time: breakEndTime,
-                break2_start_time: break2StartTime || null,
-                break2_end_time: break2EndTime || null,
-                break3_start_time: break3StartTime || null,
-                break3_end_time: break3EndTime || null,
-                rest_days: restDays,
-                salary_type: salaryType,
-                schedule_effective_date: scheduleEffectiveDate,
-                standard_daily_hours: standardDailyHours
+                // Existing employees edit schedules explicitly in ScheduleHistory.
+                // Hidden defaults must not create history on a basic-info save.
+                ...(!employee ? {
+                    work_start_time: workStartTime,
+                    work_end_time: workEndTime,
+                    break_start_time: breakStartTime,
+                    break_end_time: breakEndTime,
+                    break2_start_time: break2StartTime || null,
+                    break2_end_time: break2EndTime || null,
+                    break3_start_time: break3StartTime || null,
+                    break3_end_time: break3EndTime || null,
+                    rest_days: restDays,
+                    salary_type: salaryType,
+                    schedule_effective_date: scheduleEffectiveDate,
+                    standard_daily_hours: standardDailyHours
+                } : {})
             });
             onClose();
         } catch (err: any) {
